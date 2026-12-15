@@ -69,7 +69,9 @@ struct SearchSessions: ParsableCommand {
     }
 
     static func main() {
+        #if !os(Windows)
         signal(SIGPIPE, SIG_IGN)
+        #endif
         do {
             var command = try parseAsRoot()
             try command.run()

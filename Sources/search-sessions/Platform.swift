@@ -7,10 +7,27 @@ import Foundation
 import Darwin
 #elseif canImport(Glibc)
 import Glibc
+#elseif os(Windows)
+import ucrt
 #endif
 
 // ─── Environment ────────────────────────────────────────────────────
 
+#if os(Windows)
+/// Windows variable names are case-insensitive (`Path`, not `PATH`)
+func env(_ name: String) -> String? {
+    ProcessInfo.processInfo.environment
+        .first { $0.key.caseInsensitiveCompare(name) == .orderedSame }?.value
+}
+
+/// $HOME unless empty, else %USERPROFILE%, with `/` as the separator
+func homeDir() -> String? {
+    for name in ["HOME", "USERPROFILE"] {
+        if let home = env(name), !home.isEmpty { return home.replacingOccurrences(of: "\\", with: "/") }
+    }
+    return nil
+}
+#else
 func env(_ name: String) -> String? {
     guard let value = getenv(name) else { return nil }
     return String(cString: value)
@@ -22,6 +39,7 @@ func homeDir() -> String? {
     guard let pw = getpwuid(getuid()), let dir = pw.pointee.pw_dir else { return nil }
     return String(cString: dir)
 }
+#endif
 
 // ─── Paths ──────────────────────────────────────────────────────────
 
@@ -122,6 +140,52 @@ func bytesLess(_ a: String, _ b: String) -> Bool {
 
 enum EntryType { case file, directory, symlink, other }
 
+#if os(Windows)
+// No stat/opendir/realpath here: Foundation stands in for them.
+
+private func attributes(_ path: String) -> [FileAttributeKey: Any]? {
+    try? FileManager.default.attributesOfItem(atPath: path)
+}
+
+func isDir(_ path: String) -> Bool {
+    var directory: ObjCBool = false
+    return FileManager.default.fileExists(atPath: path, isDirectory: &directory) && directory.boolValue
+}
+
+func isFile(_ path: String) -> Bool {
+    var directory: ObjCBool = false
+    return FileManager.default.fileExists(atPath: path, isDirectory: &directory) && !directory.boolValue
+}
+
+func exists(_ path: String) -> Bool { FileManager.default.fileExists(atPath: path) }
+
+/// DirEntry::file_type, which does not follow symlinks
+func entryType(_ path: String) -> EntryType? {
+    guard let type = attributes(path)?[.type] as? FileAttributeType else { return nil }
+    switch type {
+    case .typeRegular: return .file
+    case .typeDirectory: return .directory
+    case .typeSymbolicLink: return .symlink
+    default: return .other
+    }
+}
+
+func fileSize(_ path: String) -> UInt64? {
+    (attributes(path)?[.size] as? NSNumber)?.uint64Value
+}
+
+/// fs::canonicalize
+func canonicalize(_ path: String) -> String? {
+    guard exists(path) else { return nil }
+    return URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path
+}
+
+/// fs::read_dir: names in the order the OS returns them, as joined paths
+func readDir(_ dir: String) -> [String]? {
+    guard let names = try? FileManager.default.contentsOfDirectory(atPath: dir) else { return nil }
+    return names.map { pathJoin(dir, $0) }
+}
+#else
 private func statMode(_ path: String, follow: Bool) -> mode_t? {
     var st = stat()
     let rc = follow ? stat(path, &st) : lstat(path, &st)
@@ -169,6 +233,7 @@ func readDir(_ dir: String) -> [String]? {
     }
     return paths
 }
+#endif
 
 func readFile(_ path: String) -> [UInt8]? {
     guard let data = FileManager.default.contents(atPath: path) else { return nil }
@@ -222,12 +287,22 @@ func trimWhitespace(_ s: String, leading: Bool = true, trailing: Bool = true) ->
 func byteFind(_ haystack: [UInt8], _ needle: [UInt8]) -> Int? {
     if needle.isEmpty { return 0 }
     if needle.count > haystack.count { return nil }
+    #if os(Windows)
+    // No memmem in the Windows C runtime
+    let first = needle[0]
+    for i in 0...(haystack.count - needle.count)
+        where haystack[i] == first && haystack[i..<(i + needle.count)].elementsEqual(needle) {
+        return i
+    }
+    return nil
+    #else
     return haystack.withUnsafeBytes { h in
         needle.withUnsafeBytes { n in
             guard let found = memmem(h.baseAddress, h.count, n.baseAddress, n.count) else { return nil }
             return h.baseAddress!.distance(to: UnsafeRawPointer(found))
         }
     }
+    #endif
 }
 
 func byteContains(_ haystack: String, _ needle: String) -> Bool {
@@ -246,7 +321,11 @@ private func writeAll(_ fd: Int32, _ text: String) -> Bool {
     return bytes.withUnsafeMutableBytes { buffer in
         var offset = 0
         while offset < buffer.count {
+            #if os(Windows)
+            let n = Int(_write(fd, buffer.baseAddress! + offset, UInt32(buffer.count - offset)))
+            #else
             let n = write(fd, buffer.baseAddress! + offset, buffer.count - offset)
+            #endif
             if n < 0 {
                 if errno == EINTR { continue }
                 return false
@@ -273,6 +352,16 @@ func err(_ line: String = "") {
 
 // ─── ripgrep ────────────────────────────────────────────────────────
 
+#if os(Windows)
+/// `rg.exe` in a directory of %PATH%
+private func findOnPath(_ name: String) -> String? {
+    for dir in (env("PATH") ?? "").split(separator: ";") {
+        let candidate = pathJoin(String(dir).replacingOccurrences(of: "\\", with: "/"), name + ".exe")
+        if isFile(candidate) { return candidate }
+    }
+    return nil
+}
+#else
 /// `rg` as execvp would find it on PATH
 private func findOnPath(_ name: String) -> String? {
     let path = env("PATH") ?? "/bin:/usr/bin"
@@ -282,6 +371,7 @@ private func findOnPath(_ name: String) -> String? {
     }
     return nil
 }
+#endif
 
 struct ProcessOutput {
     var stdout: [UInt8]

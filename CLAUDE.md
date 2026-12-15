@@ -13,7 +13,7 @@ swift test                  # end-to-end tests, needs `rg` on PATH (see below)
 - Install ripgrep (`brew install ripgrep`) before running tests. Without it, `aReaderClosingThePipeEarlyIsNotACrash` fails (the "ripgrep not found" warning goes to stderr) and the tests that compare the ripgrep and built-in paths only exercise the built-in one.
 - Tests in `Tests/SearchSessionsTests` run the built binary against fake homes in temporary directories; fixtures are in `Tests/Fixtures`. `Support.swift` finds the binary next to the test bundle via `dladdr`; `SEARCH_SESSIONS_BIN=<path>` overrides it.
 - To compare with the Rust version, build it (a local clone may sit at `../search-sessions`, `cargo build`) and run `SEARCH_SESSIONS_BIN=../search-sessions/target/debug/search-sessions swift test`. All tests passed against it when the port was made.
-- Only macOS is built and tested (CI: `macos-15`). The Linux (Glibc) branches have never been compiled.
+- macOS is built and tested (CI: `macos-15`). Windows is only built in CI (`windows-latest`, Swift 6.4.2) with a `--help` smoke run: the tests assume POSIX paths and `dladdr`, and Windows paths (drive letters, `\`) are not handled beyond `%USERPROFILE%` and `rg.exe` on `%PATH%`. The Linux (Glibc) branches have never been compiled.
 
 ## Layout
 

@@ -34,3 +34,27 @@ jobs:
 
       - name: Build release
         run: swift build -c release
+
+  # Build only: the tests assume POSIX paths, a shell and dladdr
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Swift
+        uses: compnerd/gha-setup-swift@main
+        with:
+          swift-version: swift-6.4.2-release
+          swift-build: 6.4.2-RELEASE
+
+      - name: Show Swift version
+        run: swift --version
+
+      - name: Build
+        run: swift build
+
+      - name: Build release
+        run: swift build -c release
+
+      - name: Smoke test
+        run: .build\release\search-sessions.exe --help
