@@ -1,16 +1,16 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
-  "name": "search-sessions",
-  "description": "Search across Claude Code and OpenClaw session history. Find past conversations, decisions, and code snippets instantly.",
+  "name": "search-sessions-swift",
+  "description": "Search across Claude Code, Codex and OpenClaw session history. Find past conversations, decisions, and code snippets instantly.",
   "owner": {
     "name": "DimaRU",
     "email": "2822604+DimaRU@users.noreply.github.com"
   },
   "plugins": [
     {
-      "name": "search-sessions",
+      "name": "search-sessions-swift",
       "version": "0.1.0",
-      "description": "Search across Claude Code and OpenClaw session history",
+      "description": "Search across Claude Code, Codex and OpenClaw session history",
       "source": "./",
       "category": "utilities"
     }
