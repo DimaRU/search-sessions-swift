@@ -2,44 +2,35 @@
 // strings handled with the same rules as Rust's std::path, so printed paths
 // (transcript_path, config_root, Resume lines) come out identical.
 
+// Only Foundation: the C library is used just for what it has no
+// counterpart of, `signal(SIGPIPE, SIG_IGN)` in CLI.swift and `exit`.
+
 import Foundation
-#if canImport(Darwin)
-import Darwin
-#elseif canImport(Glibc)
-import Glibc
-#elseif os(Windows)
-import ucrt
-#endif
 
 // ─── Environment ────────────────────────────────────────────────────
 
-#if os(Windows)
-/// Windows variable names are case-insensitive (`Path`, not `PATH`)
+private let environment = ProcessInfo.processInfo.environment
+
 func env(_ name: String) -> String? {
-    ProcessInfo.processInfo.environment
-        .first { $0.key.caseInsensitiveCompare(name) == .orderedSame }?.value
+    #if os(Windows)
+    // Windows variable names are case-insensitive (`Path`, not `PATH`)
+    return environment.first { $0.key.caseInsensitiveCompare(name) == .orderedSame }?.value
+    #else
+    return environment[name]
+    #endif
 }
 
-/// $HOME unless empty, else %USERPROFILE%, with `/` as the separator
+/// dirs::home_dir: $HOME unless empty, else the system's idea of it
+/// (the password database, %USERPROFILE% on Windows)
 func homeDir() -> String? {
-    for name in ["HOME", "USERPROFILE"] {
-        if let home = env(name), !home.isEmpty { return home.replacingOccurrences(of: "\\", with: "/") }
-    }
-    return nil
+    var home = env("HOME") ?? ""
+    if home.isEmpty { home = FileManager.default.homeDirectoryForCurrentUser.path }
+    if home.isEmpty { return nil }
+    #if os(Windows)
+    home = home.replacingOccurrences(of: "\\", with: "/")
+    #endif
+    return home
 }
-#else
-func env(_ name: String) -> String? {
-    guard let value = getenv(name) else { return nil }
-    return String(cString: value)
-}
-
-/// dirs::home_dir: $HOME unless empty, else the password database
-func homeDir() -> String? {
-    if let home = env("HOME"), !home.isEmpty { return home }
-    guard let pw = getpwuid(getuid()), let dir = pw.pointee.pw_dir else { return nil }
-    return String(cString: dir)
-}
-#endif
 
 // ─── Paths ──────────────────────────────────────────────────────────
 
@@ -140,41 +131,32 @@ func bytesLess(_ a: String, _ b: String) -> Bool {
 
 enum EntryType { case file, directory, symlink, other }
 
-#if os(Windows)
-// No stat/opendir/realpath here: Foundation stands in for them.
-
 private func attributes(_ path: String) -> [FileAttributeKey: Any]? {
     try? FileManager.default.attributesOfItem(atPath: path)
 }
 
-func isDir(_ path: String) -> Bool {
+private func fileExists(_ path: String) -> (exists: Bool, directory: Bool) {
     var directory: ObjCBool = false
-    return FileManager.default.fileExists(atPath: path, isDirectory: &directory) && directory.boolValue
+    let exists = FileManager.default.fileExists(atPath: path, isDirectory: &directory)
+    return (exists, directory.boolValue)
 }
 
-func isFile(_ path: String) -> Bool {
-    var directory: ObjCBool = false
-    return FileManager.default.fileExists(atPath: path, isDirectory: &directory) && !directory.boolValue
-}
+func isDir(_ path: String) -> Bool { fileExists(path) == (true, true) }
+func isFile(_ path: String) -> Bool { fileExists(path) == (true, false) }
+func exists(_ path: String) -> Bool { fileExists(path).exists }
 
-func exists(_ path: String) -> Bool { FileManager.default.fileExists(atPath: path) }
 
-/// DirEntry::file_type, which does not follow symlinks
-func entryType(_ path: String) -> EntryType? {
-    guard let type = attributes(path)?[.type] as? FileAttributeType else { return nil }
-    switch type {
-    case .typeRegular: return .file
-    case .typeDirectory: return .directory
-    case .typeSymbolicLink: return .symlink
-    default: return .other
-    }
-}
-
+/// Size of the file, following a symlink
 func fileSize(_ path: String) -> UInt64? {
-    (attributes(path)?[.size] as? NSNumber)?.uint64Value
+    var attrs = attributes(path)
+    if attrs?[.type] as? FileAttributeType == .typeSymbolicLink, let target = canonicalize(path) {
+        attrs = attributes(target)
+    }
+    return (attrs?[.size] as? NSNumber)?.uint64Value
 }
 
-/// fs::canonicalize
+/// fs::canonicalize. Unlike realpath, macOS drops a `/private` prefix; the
+/// result is only compared, never printed.
 func canonicalize(_ path: String) -> String? {
     guard exists(path) else { return nil }
     return URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path
@@ -185,55 +167,26 @@ func readDir(_ dir: String) -> [String]? {
     guard let names = try? FileManager.default.contentsOfDirectory(atPath: dir) else { return nil }
     return names.map { pathJoin(dir, $0) }
 }
-#else
-private func statMode(_ path: String, follow: Bool) -> mode_t? {
-    var st = stat()
-    let rc = follow ? stat(path, &st) : lstat(path, &st)
-    return rc == 0 ? st.st_mode : nil
-}
 
-func isDir(_ path: String) -> Bool { statMode(path, follow: true).map { $0 & S_IFMT == S_IFDIR } ?? false }
-func isFile(_ path: String) -> Bool { statMode(path, follow: true).map { $0 & S_IFMT == S_IFREG } ?? false }
-func exists(_ path: String) -> Bool { statMode(path, follow: true) != nil }
+private let entryTypeKeys: [URLResourceKey] = [.isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey]
 
-/// DirEntry::file_type, which does not follow symlinks
-func entryType(_ path: String) -> EntryType? {
-    guard let mode = statMode(path, follow: false) else { return nil }
-    switch mode & S_IFMT {
-    case S_IFREG: return .file
-    case S_IFDIR: return .directory
-    case S_IFLNK: return .symlink
-    default: return .other
+/// readDir with each entry's DirEntry::file_type, which does not follow
+/// symlinks. The types come with the listing (getattrlistbulk on macOS):
+/// asking for each file's attributes separately is ~35 µs a file.
+func readDirWithTypes(_ dir: String) -> [(path: String, type: EntryType)]? {
+    guard let urls = try? FileManager.default.contentsOfDirectory(
+        at: URL(fileURLWithPath: dir, isDirectory: true), includingPropertiesForKeys: entryTypeKeys)
+    else { return nil }
+    return urls.map { url in
+        let values = try? url.resourceValues(forKeys: Set(entryTypeKeys))
+        let type: EntryType
+        if values?.isSymbolicLink == true { type = .symlink }
+        else if values?.isDirectory == true { type = .directory }
+        else if values?.isRegularFile == true { type = .file }
+        else { type = .other }
+        return (pathJoin(dir, url.lastPathComponent), type)
     }
 }
-
-func fileSize(_ path: String) -> UInt64? {
-    var st = stat()
-    return stat(path, &st) == 0 ? UInt64(st.st_size) : nil
-}
-
-/// fs::canonicalize
-func canonicalize(_ path: String) -> String? {
-    guard let resolved = realpath(path, nil) else { return nil }
-    defer { free(resolved) }
-    return String(cString: resolved)
-}
-
-/// fs::read_dir: names in the order the OS returns them, as joined paths
-func readDir(_ dir: String) -> [String]? {
-    guard let handle = opendir(dir) else { return nil }
-    defer { closedir(handle) }
-    var paths: [String] = []
-    while let entry = readdir(handle) {
-        let name = withUnsafePointer(to: &entry.pointee.d_name) {
-            $0.withMemoryRebound(to: CChar.self, capacity: Int(NAME_MAX) + 1) { String(cString: $0) }
-        }
-        if name == "." || name == ".." { continue }
-        paths.append(pathJoin(dir, name))
-    }
-    return paths
-}
-#endif
 
 func readFile(_ path: String) -> [UInt8]? {
     guard let data = FileManager.default.contents(atPath: path) else { return nil }
@@ -287,22 +240,25 @@ func trimWhitespace(_ s: String, leading: Bool = true, trailing: Bool = true) ->
 func byteFind(_ haystack: [UInt8], _ needle: [UInt8]) -> Int? {
     if needle.isEmpty { return 0 }
     if needle.count > haystack.count { return nil }
-    #if os(Windows)
-    // No memmem in the Windows C runtime
-    let first = needle[0]
-    for i in 0...(haystack.count - needle.count)
-        where haystack[i] == first && haystack[i..<(i + needle.count)].elementsEqual(needle) {
-        return i
-    }
-    return nil
-    #else
-    return haystack.withUnsafeBytes { h in
-        needle.withUnsafeBytes { n in
-            guard let found = memmem(h.baseAddress, h.count, n.baseAddress, n.count) else { return nil }
-            return h.baseAddress!.distance(to: UnsafeRawPointer(found))
+    return haystack.withUnsafeBufferPointer { h in
+        needle.withUnsafeBufferPointer { n in
+            let first = n[0], last = h.count - n.count
+            var i = 0
+            while i <= last {
+                guard let found = h[i...last].firstIndex(of: first) else { return nil }
+                if n.count == 1 || memEqual(h.baseAddress! + found + 1, n.baseAddress! + 1, n.count - 1) {
+                    return found
+                }
+                i = found + 1
+            }
+            return nil
         }
     }
-    #endif
+}
+
+private func memEqual(_ a: UnsafePointer<UInt8>, _ b: UnsafePointer<UInt8>, _ count: Int) -> Bool {
+    for k in 0..<count where a[k] != b[k] { return false }
+    return true
 }
 
 func byteContains(_ haystack: String, _ needle: String) -> Bool {
@@ -316,62 +272,56 @@ func prefixScalars(_ s: String, _ n: Int) -> String {
 
 // ─── Output ─────────────────────────────────────────────────────────
 
-private func writeAll(_ fd: Int32, _ text: String) -> Bool {
-    var bytes = Array(text.utf8)
-    return bytes.withUnsafeMutableBytes { buffer in
-        var offset = 0
-        while offset < buffer.count {
-            #if os(Windows)
-            let n = Int(_write(fd, buffer.baseAddress! + offset, UInt32(buffer.count - offset)))
-            #else
-            let n = write(fd, buffer.baseAddress! + offset, buffer.count - offset)
-            #endif
-            if n < 0 {
-                if errno == EINTR { continue }
-                return false
-            }
-            offset += n
-        }
-        return true
+/// A write that failed because the reader went away
+private func isBrokenPipe(_ error: Error) -> Bool {
+    var error: NSError? = error as NSError
+    while let e = error {
+        #if os(Windows)
+        // ERROR_BROKEN_PIPE, ERROR_NO_DATA
+        if e.code == 109 || e.code == 232 { return true }
+        #else
+        if e.domain == NSPOSIXErrorDomain && e.code == Int(POSIXError.EPIPE.rawValue) { return true }
+        #endif
+        error = e.userInfo[NSUnderlyingErrorKey] as? NSError
     }
+    return false
 }
 
 /// println!; a reader closing the pipe (`| head -1`) ends the run quietly
 func out(_ line: String = "") {
-    if !writeAll(1, line + "\n") {
-        if errno == EPIPE { exit(0) }
-        _ = writeAll(2, "ERROR: failed to write search result: \(String(cString: strerror(errno)))\n")
+    do {
+        try FileHandle.standardOutput.write(contentsOf: Data((line + "\n").utf8))
+    } catch {
+        if isBrokenPipe(error) { exit(0) }
+        err("ERROR: failed to write search result: \(error.localizedDescription)")
         exit(1)
     }
 }
 
 /// eprintln!
 func err(_ line: String = "") {
-    _ = writeAll(2, line + "\n")
+    try? FileHandle.standardError.write(contentsOf: Data((line + "\n").utf8))
 }
 
 // ─── ripgrep ────────────────────────────────────────────────────────
 
-#if os(Windows)
-/// `rg.exe` in a directory of %PATH%
+/// `rg` as execvp would find it on PATH (`rg.exe` on %PATH% on Windows)
 private func findOnPath(_ name: String) -> String? {
-    for dir in (env("PATH") ?? "").split(separator: ";") {
-        let candidate = pathJoin(String(dir).replacingOccurrences(of: "\\", with: "/"), name + ".exe")
-        if isFile(candidate) { return candidate }
+    #if os(Windows)
+    let (separator, fallback, file) = (Character(";"), "", name + ".exe")
+    #else
+    let (separator, fallback, file) = (Character(":"), "/bin:/usr/bin", name)
+    #endif
+    for dir in (env("PATH") ?? fallback).split(separator: separator, omittingEmptySubsequences: false) {
+        var dir = dir.isEmpty ? "." : String(dir)
+        #if os(Windows)
+        dir = dir.replacingOccurrences(of: "\\", with: "/")
+        #endif
+        let candidate = pathJoin(dir, file)
+        if isFile(candidate) && FileManager.default.isExecutableFile(atPath: candidate) { return candidate }
     }
     return nil
 }
-#else
-/// `rg` as execvp would find it on PATH
-private func findOnPath(_ name: String) -> String? {
-    let path = env("PATH") ?? "/bin:/usr/bin"
-    for dir in path.split(separator: ":", omittingEmptySubsequences: false) {
-        let candidate = pathJoin(dir.isEmpty ? "." : String(dir), name)
-        if isFile(candidate) && access(candidate, X_OK) == 0 { return candidate }
-    }
-    return nil
-}
-#endif
 
 struct ProcessOutput {
     var stdout: [UInt8]

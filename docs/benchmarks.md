@@ -30,6 +30,12 @@ A query with no match is the worst case: every transcript is read to the end.
 
 **Compiler settings do not help.** `-Ounchecked` and `-enforce-exclusivity=unchecked` were within noise of the default `-O`; full LTO (`--experimental-lto-mode=full`) made deep search about 1.8x slower. A profile-guided build (`-profile-use`) crashed the Swift 6.4.2 compiler.
 
+## Foundation instead of the C library
+
+`Platform.swift` was moved from libc (`stat`, `opendir`, `realpath`, `memmem`, `write`) to Foundation. On the data above (500 projects, 5,500 files, 197 MB; 11 runs each, alternating), times did not change beyond noise, except the built-in search for a common word: 93 → 111 ms, the fixed cost of walking the directories.
+
+The first attempt asked `FileManager.attributesOfItem` for each file's type: about 35 µs a file, +185 ms on every built-in deep search (93 → 278 ms for a common word). `contentsOfDirectory(at:includingPropertiesForKeys:)` returns the types with the listing and removed that.
+
 ## Compared with the Rust version
 
 On the same data, the original Rust build took 14 ms for index search, 254 ms for the 195 MB built-in deep search and 40 ms for the 25 MB one: the Swift build is 3–5x slower without ripgrep.

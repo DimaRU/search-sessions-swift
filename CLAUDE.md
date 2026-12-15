@@ -24,6 +24,7 @@ swift test                  # end-to-end tests, needs `rg` on PATH (see below)
 - Swift is the primary version. Matching the Rust version byte for byte is no longer a goal; differences go in `CHANGELOG.md` under the change that makes them.
 - Dates: transcript timestamps are parsed with `Date.ISO8601FormatStyle`; the `Date:` line shows a timestamp in the offset it was written in; a day that does not exist in `--since`/`--until`/`--date` is an error; days are UTC; a month is 30 days.
 - ripgrep stays optional. Making it required was considered and not done: it would make the query a regex outside `--codex`, make result order vary run to run, and need `--fixed-strings`, result sorting and test changes.
+- `Platform.swift` uses only Foundation, so one code path serves macOS, Linux and Windows. The C library is called only for what Foundation lacks: `signal(SIGPIPE, SIG_IGN)` in `CLI.swift` and `exit`. Keep it that way; a file's type comes with the directory listing (`readDirWithTypes`), because `attributesOfItem` per file costs ~35 µs and made the built-in deep search up to 3x slower.
 - Performance work is stopped. The built-in deep search is 3–5x slower than Rust's (JSON parsing ~57% of the time). Measured dead ends: `-Ounchecked` and `-enforce-exclusivity=unchecked` change nothing, full LTO is ~1.8x slower, `-profile-use` crashes the Swift 6.4.2 compiler. Figures are in `docs/benchmarks.md`.
 
 ## Things that must not change by accident

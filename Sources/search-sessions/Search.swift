@@ -103,9 +103,8 @@ func encodeProjectFolder(_ path: String) -> String {
 func findJsonlFiles(_ base: String, excludeSubagents: Bool, excludeDeleted: Bool) -> [String] {
     var files: [String] = []
     func walk(_ dir: String) {
-        guard let entries = readDir(dir) else { return }
-        for path in entries {
-            guard let type = entryType(path) else { continue }
+        guard let entries = readDirWithTypes(dir) else { return }
+        for (path, type) in entries {
             switch type {
             case .directory:
                 if excludeSubagents && pathFileName(path) == "subagents" { continue }
@@ -800,8 +799,8 @@ func searchDeepCodex(_ query: String, limit: Int, projectFilter: String?, sessio
 private func findMarkdownFiles(_ base: String) -> [String] {
     var files: [String] = []
     func walk(_ dir: String) {
-        for path in readDir(dir) ?? [] {
-            switch entryType(path) {
+        for (path, type) in readDirWithTypes(dir) ?? [] {
+            switch type {
             case .directory:
                 if pathFileName(path)?.hasPrefix(".") == true { continue }
                 walk(path)

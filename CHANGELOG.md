@@ -11,13 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Swift port of [search-sessions](https://github.com/sinzin91/search-sessions) 0.3.1, including the unreleased Codex search (`--codex`) and `--format jsonl`. Same command line, text output and jsonl rows.
 - End-to-end test suite in Swift Testing (`swift test`), ported from the Rust integration tests.
-- Windows build in CI. The home directory falls back to `%USERPROFILE%`, and ripgrep is looked up as `rg.exe` on `%PATH%`. Not tested on Windows beyond `--help`.
+- Windows build in CI. `Platform.swift` uses Foundation in place of the C library, so the same code builds on every platform. The home directory falls back to `%USERPROFILE%`, and ripgrep is looked up as `rg.exe` on `%PATH%`. Not tested on Windows beyond `--help`.
 
 ### Changed
 
 - Timestamps are parsed with Foundation's `Date.ISO8601FormatStyle`. Compared with the Rust version, for timestamps read from transcripts: a lowercase `t` between date and time no longer parses, `+HHMM` offsets (without a colon) now do, and an impossible date such as `2026-02-30` rolls over into the next month. `--since`, `--until` and `--date` still reject a day that does not exist.
 - The "ripgrep not found" warning says "Swift fallback".
 - Closing stdout early (`| head`) ends text output with exit code 0, as jsonl output already did.
+- A failed write to stdout other than a closed pipe reports Foundation's error description instead of `strerror`'s.
 
 ### Known differences
 
