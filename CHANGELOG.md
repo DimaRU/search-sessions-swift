@@ -1,0 +1,26 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- Swift port of [search-sessions](https://github.com/sinzin91/search-sessions) 0.3.1, including the unreleased Codex search (`--codex`) and `--format jsonl`. Same command line, text output and jsonl rows.
+- End-to-end test suite in Swift Testing (`swift test`), ported from the Rust integration tests.
+
+### Changed
+
+- Timestamps are parsed with Foundation's `Date.ISO8601FormatStyle`. Compared with the Rust version, for timestamps read from transcripts: a lowercase `t` between date and time no longer parses, `+HHMM` offsets (without a colon) now do, and an impossible date such as `2026-02-30` rolls over into the next month. `--since`, `--until` and `--date` still reject a day that does not exist.
+- The "ripgrep not found" warning says "Swift fallback".
+- Closing stdout early (`| head`) ends text output with exit code 0, as jsonl output already did.
+
+### Known differences
+
+- The built-in deep search (without ripgrep) is 3–5x slower than the Rust version's; see [docs/benchmarks.md](docs/benchmarks.md).
+- Lowercasing does not apply the Greek final-sigma rule, so a query with `ς` can match differently.
+
+For the history of the Rust version, see its [changelog](https://github.com/sinzin91/search-sessions/blob/main/CHANGELOG.md).

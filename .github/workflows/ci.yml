@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    # String(validating:) and the other Swift 6 / macOS 15 APIs the package
+    # uses need the macOS 15 SDK
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show Swift version
+        run: swift --version
+
+      # Some tests compare the ripgrep and built-in search paths
+      - name: Install ripgrep
+        run: brew install ripgrep
+
+      - name: Build
+        run: swift build
+
+      - name: Run tests
+        run: swift test
+
+  build-release:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build release
+        run: swift build -c release
