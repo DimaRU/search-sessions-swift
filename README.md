@@ -37,7 +37,7 @@ Just copy-paste the `Resume` command to pick up where you left off.
 Requires macOS 15 or later and Swift 6 (Xcode 16 or later).
 
 ```bash
-git clone <this repository> search-sessions-swift
+git clone https://github.com/DimaRU/search-sessions-swift
 cd search-sessions-swift
 swift build -c release
 cp .build/release/search-sessions ~/.local/bin/

@@ -11,7 +11,7 @@
 ### Build
 
 ```bash
-git clone <this repository> search-sessions-swift
+git clone https://github.com/DimaRU/search-sessions-swift
 cd search-sessions-swift
 swift build -c release
 ```
