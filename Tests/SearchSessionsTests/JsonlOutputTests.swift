@@ -145,7 +145,7 @@ struct JsonlOutputTests {
         let home = try Self.fakeHome()
         let scratch = try TempDir()
         let errPath = scratch.join("stderr")
-        FileManager.default.createFile(atPath: errPath, contents: nil)
+        try write(errPath, "")
         let err = try FileHandle(forWritingTo: URL(fileURLWithPath: errPath))
 
         let pipe = Pipe()

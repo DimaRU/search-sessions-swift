@@ -313,13 +313,15 @@ struct MultiConfigRootTests {
 
         // `cd` runs first, so a bare `cfg` would no longer resolve
         #if os(Windows)
-        let canonical = URL(fileURLWithPath: cwd.path).resolvingSymlinksInPath().path
+        let canonical = cwd.path  // the cwd is reported as it was set
         #else
         let resolved = try #require(realpath(cwd.path, nil))
         defer { free(resolved) }
         let canonical = String(cString: resolved)
         #endif
-        #expect(try resumeLine(stdout, id).contains("CLAUDE_CONFIG_DIR=\(canonical)/cfg claude -r "), "\(stdout)")
+        // A short Windows name (RUNNER~1) has a `~`, which must be quoted
+        let dir = canonical.contains("~") ? "'\(canonical)/cfg'" : "\(canonical)/cfg"
+        #expect(try resumeLine(stdout, id).contains("CLAUDE_CONFIG_DIR=\(dir) claude -r "), "\(stdout)")
     }
 
     @Test func resumeCommandQuotesAProjectDirWithASpace() throws {

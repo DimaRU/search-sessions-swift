@@ -185,8 +185,8 @@ func environment(_ changes: [String: String?]) -> [String: String] {
 func run(_ args: [String], env changes: [String: String?] = [:], cwd: String? = nil) throws -> Output {
     let scratch = try TempDir()
     let outPath = scratch.join("stdout"), errPath = scratch.join("stderr")
-    FileManager.default.createFile(atPath: outPath, contents: nil)
-    FileManager.default.createFile(atPath: errPath, contents: nil)
+    try write(outPath, "")
+    try write(errPath, "")
     let out = try FileHandle(forWritingTo: URL(fileURLWithPath: outPath))
     let err = try FileHandle(forWritingTo: URL(fileURLWithPath: errPath))
 

@@ -1,0 +1,2 @@
+# The tests split fixtures on \n; Git for Windows may check out \r\n
+Tests/Fixtures/** text eol=lf

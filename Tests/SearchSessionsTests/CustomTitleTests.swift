@@ -152,7 +152,7 @@ struct CustomTitleTests {
 
         let scratch = try TempDir()
         let outPath = scratch.join("stdout")
-        FileManager.default.createFile(atPath: outPath, contents: nil)
+        try write(outPath, "")
         let out = try FileHandle(forWritingTo: URL(fileURLWithPath: outPath))
         let process = Process()
         process.executableURL = URL(fileURLWithPath: binaryPath)

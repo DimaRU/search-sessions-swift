@@ -35,7 +35,6 @@ jobs:
       - name: Build release
         run: swift build -c release
 
-  # Build only: the tests assume POSIX paths, a shell and dladdr
   build-windows:
     runs-on: windows-latest
     steps:
@@ -50,8 +49,15 @@ jobs:
       - name: Show Swift version
         run: swift --version
 
+      # Some tests compare the ripgrep and built-in search paths
+      - name: Install ripgrep
+        run: choco install ripgrep -y --no-progress
+
       - name: Build
         run: swift build
+
+      - name: Run tests
+        run: swift test
 
       - name: Build release
         run: swift build -c release
