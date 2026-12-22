@@ -159,9 +159,10 @@ func environment(_ changes: [String: String?]) -> [String: String] {
             env[name] = nil
         }
         // Tests replace PATH to hide ripgrep, but the Swift runtime DLLs are
-        // found through it too, so keep the directories without rg.exe
+        // found through it too, so keep the directories without rg.exe.
+        // Spelled `Path`: Process adds the parent's own when that is missing
         if key == "PATH", let value {
-            env[key] = ([value] + pathDirsWithoutRipgrep).joined(separator: ";")
+            env["Path"] = ([value] + pathDirsWithoutRipgrep).joined(separator: ";")
             continue
         }
         #endif

@@ -50,7 +50,8 @@ func extractContentArray(_ content: JSON) -> String {
             case "text":
                 if let t = item.str("text") { texts.append(t) }
             case "tool_result":
-                if let c = item["content"] { texts.append(c.serialized) }
+                // A string or an array of blocks, like the message itself
+                if let c = item["content"] { texts.append(extractContentArray(c)) }
             default:
                 break
             }

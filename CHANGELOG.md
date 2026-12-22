@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The "ripgrep not found" warning says "Swift fallback".
 - Closing stdout early (`| head`) ends text output with exit code 0, as jsonl output already did.
 - A failed write to stdout other than a closed pipe reports Foundation's error description instead of `strerror`'s.
+- Deep search reads the text of tool results instead of their JSON. Snippets no longer show `\n`, `\"` and `[{"text":...`, JSON keys such as `type` no longer match, and the built-in search finds quotes and backslashes in tool output. With ripgrep such queries still miss: it searches the raw JSON, with the query as a regex.
 
 ### Known differences
 

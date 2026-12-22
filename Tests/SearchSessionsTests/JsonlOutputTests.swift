@@ -76,6 +76,50 @@ struct JsonlOutputTests {
         }
     }
 
+    /// A home whose one session holds a tool result with `content`
+    static func toolResultHome(_ content: Any) throws -> TempDir {
+        let home = try TempDir()
+        let dir = home.join(".claude/projects/-home-user-app")
+        try makeDirs(dir)
+        try write(join(dir, "\(personal).jsonl"), json([
+            "type": "user",
+            "sessionId": personal,
+            "cwd": "/home/user/app",
+            "timestamp": "2026-02-01T10:00:00Z",
+            "message": ["role": "user", "content": [["type": "tool_result", "content": content]]],
+        ] as [String: Any]) + "\n")
+        return home
+    }
+
+    @Test func toolResultsAreSearchedAsTextNotJson() throws {
+        let noRg = try TempDir()
+        let text = "one\r\ntwo\nzebrafish \"quoted\" C:\\dir\\x"
+
+        // Tool output is either a string or an array of blocks
+        for content in [text, [["type": "text", "text": text]]] as [Any] {
+            let home = try Self.toolResultHome(content)
+            let hidden = try run(["zebrafish", "--deep"],
+                                 env: ["HOME": home.path, "CLAUDE_CONFIG_DIR": nil, "PATH": noRg.path])
+            try #require(hidden.stderr.contains("ripgrep (rg) not found"), "PATH must hide ripgrep: \(hidden)")
+
+            for path in [nil, noRg.path] {
+                let rows = try Self.runRows(home.path, ["zebrafish", "--deep"], path: path)
+                #expect(try Self.row(rows, Self.personal)["snippet"] as? String == text)
+
+                // A key of the block, not something the tool printed
+                let keys = try Self.runRows(home.path, ["type", "--deep"], path: path)
+                #expect(keys.isEmpty, "\(keys)")
+            }
+
+            // ripgrep reads the query as a regex over the raw JSON
+            let backslash = try Self.runRows(home.path, ["C:\\dir", "--deep"], path: noRg.path)
+            #expect(backslash.count == 1, "\(backslash)")
+
+            let stdout = try runOK(["zebrafish", "--deep"], env: ["HOME": home.path, "CLAUDE_CONFIG_DIR": nil])
+            #expect(stdout.contains("Snippet:  one two zebrafish \"quoted\" C:\\dir\\x\n"), "\(stdout)")
+        }
+    }
+
     @Test func deepRowNamesItsOwnConfigRootAndANullUuidWhenAbsent() throws {
         let home = try Self.fakeHome()
         let rows = try Self.runRows(home.path, ["zebrafish", "--deep"])
