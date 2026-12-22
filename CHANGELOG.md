@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Swift port of [search-sessions](https://github.com/sinzin91/search-sessions) 0.3.1, including the unreleased Codex search (`--codex`) and `--format jsonl`. Same command line, text output and jsonl rows.
 - End-to-end test suite in Swift Testing (`swift test`), ported from the Rust integration tests.
-- Windows build in CI. `Platform.swift` uses Foundation in place of the C library, so the same code builds on every platform. The home directory falls back to `%USERPROFILE%`, and ripgrep is looked up as `rg.exe` on `%PATH%`. Not tested on Windows beyond `--help`.
+- Windows build in CI. `Platform.swift` uses Foundation in place of the C library, so the same code builds on every platform. The home directory falls back to `%USERPROFILE%`, and ripgrep is looked up as `rg.exe` on `%PATH%`. Windows paths work in ripgrep output, `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and `--obsidian`; they are printed with `/`. The test suite runs on Windows.
 
 ### Changed
 

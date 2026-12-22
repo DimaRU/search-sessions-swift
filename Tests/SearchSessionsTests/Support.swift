@@ -3,6 +3,9 @@
 
 import Foundation
 import Testing
+#if os(Windows)
+import WinSDK
+#endif
 
 /// Tests/Fixtures
 let fixturesDir: String = URL(fileURLWithPath: #filePath)
@@ -17,6 +20,18 @@ let binaryPath: String = {
     if let path = ProcessInfo.processInfo.environment["SEARCH_SESSIONS_BIN"], !path.isEmpty {
         return path
     }
+    #if os(Windows)
+    // #dsohandle is the module's base address, which is what an HMODULE is.
+    // The test module sits in the products directory, next to the binary.
+    let module = HMODULE(mutating: #dsohandle.assumingMemoryBound(to: HINSTANCE__.self))
+    var buffer = [WCHAR](repeating: 0, count: 32_768)
+    let length = Int(GetModuleFileNameW(module, &buffer, DWORD(buffer.count)))
+    guard length > 0, length < buffer.count else {
+        fatalError("cannot locate the test module; set SEARCH_SESSIONS_BIN")
+    }
+    return URL(fileURLWithPath: String(decoding: buffer[..<length], as: UTF16.self))
+        .deletingLastPathComponent().appendingPathComponent("search-sessions.exe").path
+    #else
     // The file this code was loaded from: .../debug/<package>PackageTests.xctest
     // (a bundle on macOS, an executable on Linux). Swift Testing runs it from
     // a helper process, so neither Bundle.main nor Bundle.allBundles names it.
@@ -32,6 +47,7 @@ let binaryPath: String = {
         fatalError("test bundle \(String(cString: file)) is not inside an .xctest; set SEARCH_SESSIONS_BIN")
     }
     return url.deletingLastPathComponent().appendingPathComponent("search-sessions").path
+    #endif
 }()
 
 // ─── Temporary directories ──────────────────────────────────────────
@@ -41,7 +57,12 @@ final class TempDir: Sendable {
     let path: String
 
     init() throws {
-        path = (NSTemporaryDirectory() as NSString)
+        var temporary = NSTemporaryDirectory()
+        #if os(Windows)
+        // The program prints paths with forward slashes
+        temporary = temporary.replacingOccurrences(of: "\\", with: "/")
+        #endif
+        path = (temporary as NSString)
             .appendingPathComponent("search-sessions-test-\(UUID().uuidString)")
         try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
     }
@@ -127,11 +148,33 @@ struct Output: CustomStringConvertible {
     }
 }
 
+#if os(Windows)
+private let pathDirsWithoutRipgrep: [String] = {
+    let path = ProcessInfo.processInfo.environment
+        .first { $0.key.caseInsensitiveCompare("PATH") == .orderedSame }?.value ?? ""
+    return path.split(separator: ";").map(String.init).filter {
+        !FileManager.default.fileExists(atPath: $0 + "\\rg.exe")
+    }
+}()
+#endif
+
 /// The environment for a run: the test's own, with `changes` applied; a nil
 /// value removes the variable
 func environment(_ changes: [String: String?]) -> [String: String] {
     var env = ProcessInfo.processInfo.environment
     for (key, value) in changes {
+        #if os(Windows)
+        // Names are case-insensitive: setting PATH must replace `Path`
+        for name in env.keys where name.caseInsensitiveCompare(key) == .orderedSame {
+            env[name] = nil
+        }
+        // Tests replace PATH to hide ripgrep, but the Swift runtime DLLs are
+        // found through it too, so keep the directories without rg.exe
+        if key == "PATH", let value {
+            env[key] = ([value] + pathDirsWithoutRipgrep).joined(separator: ";")
+            continue
+        }
+        #endif
         env[key] = value
     }
     return env

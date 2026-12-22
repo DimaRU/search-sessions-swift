@@ -312,9 +312,13 @@ struct MultiConfigRootTests {
                                env: ["HOME": home.path, "CLAUDE_CONFIG_DIR": "cfg"], cwd: cwd.path)
 
         // `cd` runs first, so a bare `cfg` would no longer resolve
+        #if os(Windows)
+        let canonical = URL(fileURLWithPath: cwd.path).resolvingSymlinksInPath().path
+        #else
         let resolved = try #require(realpath(cwd.path, nil))
         defer { free(resolved) }
         let canonical = String(cString: resolved)
+        #endif
         #expect(try resumeLine(stdout, id).contains("CLAUDE_CONFIG_DIR=\(canonical)/cfg claude -r "), "\(stdout)")
     }
 
@@ -348,8 +352,12 @@ struct MultiConfigRootTests {
         let id = "7e7e7e7e-7e7e-7e7e-7e7e-7e7e7e7e7e7e"
         let dir = home.join(".claude/projects/-home")
         try makeDirs(dir)
+        var cwd = home.path
+        #if os(Windows)
+        cwd = cwd.replacingOccurrences(of: "/", with: "\\")  // as claude records it
+        #endif
         let index: [String: Any] = [
-            "originalPath": home.path,
+            "originalPath": cwd,
             "entries": [[
                 "sessionId": id,
                 "firstPrompt": "zebrafish",
@@ -357,7 +365,7 @@ struct MultiConfigRootTests {
                 "messageCount": 1,
                 "created": "2026-02-01T10:00:00Z",
                 "modified": "2026-02-01T10:00:00Z",
-                "projectPath": home.path,
+                "projectPath": cwd,
             ]],
         ]
         try write(join(dir, "sessions-index.json"), json(index))

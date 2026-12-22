@@ -179,7 +179,7 @@ func resumeConfigDir(_ harness: Harness, _ sessionsDir: String) -> String? {
     if let dir = env(harness.envVar), !dir.isEmpty {
         // The resume command cds into the project first, which would make a
         // relative config dir point somewhere else; spell it out.
-        if !dir.hasPrefix("/") { return root }
+        if !pathIsAbsolute(forwardSlashes(dir)) { return root }
         defaultRoot = dir
     } else {
         guard let home = homeDir() else { return nil }
@@ -236,8 +236,9 @@ func resumeCommand(_ harness: Harness, projectShort: String, sessionId: String, 
 }
 
 func formatProjectPath(_ path: String) -> String {
-    if let home = homeDir(), path.hasPrefix(home) {
-        return "~" + path.dropFirst(home.count)
+    let slashed = forwardSlashes(path)
+    if let home = homeDir(), slashed.hasPrefix(home) {
+        return "~" + slashed.dropFirst(home.count)
     }
     return path
 }

@@ -26,13 +26,38 @@ func homeDir() -> String? {
     var home = env("HOME") ?? ""
     if home.isEmpty { home = FileManager.default.homeDirectoryForCurrentUser.path }
     if home.isEmpty { return nil }
-    #if os(Windows)
-    home = home.replacingOccurrences(of: "\\", with: "/")
-    #endif
-    return home
+    return forwardSlashes(home)
 }
 
 // ─── Paths ──────────────────────────────────────────────────────────
+
+/// Paths use `/` inside the program. Windows accepts it, but ripgrep and
+/// the environment hand back `\`; elsewhere `\` is an ordinary character.
+func forwardSlashes(_ path: String) -> String {
+    #if os(Windows)
+    return path.replacingOccurrences(of: "\\", with: "/")
+    #else
+    return path
+    #endif
+}
+
+/// Length in bytes of a leading drive letter and colon (`C:`): 2 or 0,
+/// always 0 outside Windows
+func drivePrefixLength(_ path: some Collection<UInt8>) -> Int {
+    #if os(Windows)
+    let head = Array(path.prefix(2))
+    guard head.count == 2, head[1] == UInt8(ascii: ":") else { return 0 }
+    let letter = head[0] | 0x20
+    return letter >= UInt8(ascii: "a") && letter <= UInt8(ascii: "z") ? 2 : 0
+    #else
+    return 0
+    #endif
+}
+
+/// Path::is_absolute, for a path with forward slashes
+func pathIsAbsolute(_ path: String) -> Bool {
+    path.utf8.dropFirst(drivePrefixLength(path.utf8)).first == UInt8(ascii: "/")
+}
 
 /// PathBuf::join
 func pathJoin(_ base: String, _ part: String) -> String {
@@ -91,12 +116,20 @@ func pathStripPrefix(_ path: String, _ prefix: String) -> String? {
 }
 
 /// std::path::absolute on POSIX: join with the cwd, drop `.` and repeated
-/// separators, keep `..` and a trailing slash
+/// separators, keep `..` and a trailing slash. On Windows a drive letter or
+/// the `//` of a network path stays in front.
 func pathAbsolute(_ path: String) -> String {
-    let joined = path.hasPrefix("/") ? path : pathJoin(FileManager.default.currentDirectoryPath, path)
-    let parts = joined.split(separator: "/", omittingEmptySubsequences: true).filter { $0 != "." }
-    var result = "/" + parts.joined(separator: "/")
-    if joined.hasSuffix("/") && result != "/" { result += "/" }
+    let path = forwardSlashes(path)
+    let joined = pathIsAbsolute(path)
+        ? path : pathJoin(forwardSlashes(FileManager.default.currentDirectoryPath), path)
+    var root = String(joined.prefix(drivePrefixLength(joined.utf8))) + "/"
+    #if os(Windows)
+    if joined.hasPrefix("//") { root = "//" }
+    #endif
+    let parts = joined.dropFirst(root.count - 1)
+        .split(separator: "/", omittingEmptySubsequences: true).filter { $0 != "." }
+    var result = root + parts.joined(separator: "/")
+    if joined.hasSuffix("/") && result != root { result += "/" }
     return result
 }
 
@@ -313,10 +346,7 @@ private func findOnPath(_ name: String) -> String? {
     let (separator, fallback, file) = (Character(":"), "/bin:/usr/bin", name)
     #endif
     for dir in (env("PATH") ?? fallback).split(separator: separator, omittingEmptySubsequences: false) {
-        var dir = dir.isEmpty ? "." : String(dir)
-        #if os(Windows)
-        dir = dir.replacingOccurrences(of: "\\", with: "/")
-        #endif
+        let dir = dir.isEmpty ? "." : forwardSlashes(String(dir))
         let candidate = pathJoin(dir, file)
         if isFile(candidate) && FileManager.default.isExecutableFile(atPath: candidate) { return candidate }
     }

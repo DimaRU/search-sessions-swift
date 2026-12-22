@@ -73,14 +73,23 @@ func extractTextOpenClaw(_ record: JSON) -> (role: String, text: String) {
     return (role, extractContentArray(content))
 }
 
-/// One ripgrep output line: /path/to/file:LINE:json
-func parseRgLine(_ line: ArraySlice<UInt8>) -> (path: String, line: Int, record: JSON)? {
-    guard let first = line.firstIndex(of: UInt8(ascii: ":")) else { return nil }
-    let path = String(decoding: line[..<first], as: UTF8.self)
+/// Fields of one ripgrep output line, /path/to/file:LINE:text. The colon of
+/// a Windows drive letter does not end the path.
+func splitRgLine(_ line: ArraySlice<UInt8>)
+    -> (path: String, number: ArraySlice<UInt8>, text: ArraySlice<UInt8>)? {
+    let colon = UInt8(ascii: ":")
+    guard let first = line.dropFirst(drivePrefixLength(line)).firstIndex(of: colon) else { return nil }
     let rest = line[(first + 1)...]
-    guard let second = rest.firstIndex(of: UInt8(ascii: ":")) else { return nil }
-    guard let number = parseUsize(rest[..<second]) else { return nil }
-    guard let record = JSON.parse(rest[(second + 1)...]) else { return nil }
+    guard let second = rest.firstIndex(of: colon) else { return nil }
+    let path = forwardSlashes(String(decoding: line[..<first], as: UTF8.self))
+    return (path, rest[..<second], rest[(second + 1)...])
+}
+
+/// One ripgrep output line from a transcript: /path/to/file:LINE:json
+func parseRgLine(_ line: ArraySlice<UInt8>) -> (path: String, line: Int, record: JSON)? {
+    guard let (path, digits, text) = splitRgLine(line) else { return nil }
+    guard let number = parseUsize(digits) else { return nil }
+    guard let record = JSON.parse(text) else { return nil }
     return (path, number, record)
 }
 
@@ -205,7 +214,7 @@ func scoreIndexEntry(_ entry: SessionIndexEntry, _ terms: [String]) -> (Double, 
 
 /// Transcript for an index entry; the id must be a bare file name
 func indexSessionFile(_ indexPath: String, _ sessionId: String) -> String? {
-    guard !sessionId.isEmpty, !sessionId.contains("/"), sessionId != ".", sessionId != ".." else { return nil }
+    guard !sessionId.isEmpty, !forwardSlashes(sessionId).contains("/"), sessionId != ".", sessionId != ".." else { return nil }
     return pathWithFileName(indexPath, sessionId + ".jsonl")
 }
 
@@ -830,12 +839,9 @@ func searchObsidian(_ query: String, limit: Int, base: String) -> [ObsidianMatch
             }
             forEachLine(Array(String(decoding: output.stdout, as: UTF8.self).utf8)) { _, line in
                 if matches.count >= limit { return false }
-                guard let first = line.firstIndex(of: UInt8(ascii: ":")) else { return true }
-                let path = String(decoding: line[..<first], as: UTF8.self)
-                let rest = line[(first + 1)...]
-                guard let second = rest.firstIndex(of: UInt8(ascii: ":")) else { return true }
-                let number = parseUsize(rest[..<second]) ?? 0
-                let content = String(decoding: rest[(second + 1)...], as: UTF8.self)
+                guard let (path, digits, text) = splitRgLine(line) else { return true }
+                let number = parseUsize(digits) ?? 0
+                let content = String(decoding: text, as: UTF8.self)
                 let count = perFile[path, default: 0]
                 if count >= maxMatchesPerSession { return true }
                 if !matchesAllTerms(content.lowercased(), terms) { return true }
@@ -854,7 +860,7 @@ func searchObsidian(_ query: String, limit: Int, base: String) -> [ObsidianMatch
         warnRipgrepNotAvailable()
     }
 
-    for path in findMarkdownFiles(base) {
+    for path in findMarkdownFiles(forwardSlashes(base)) {
         guard let bytes = readFile(path) else { continue }
         var stop = false
         forEachLine(bytes) { index, raw in

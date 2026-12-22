@@ -135,6 +135,7 @@ struct CustomTitleTests {
         #expect(!stdout.contains("Label:"), "got: \(stdout)")
     }
 
+    #if !os(Windows)  // no mkfifo
     /// Index mode must only open transcripts for the results it displays.
     /// The undisplayed session's transcript is a FIFO with no writer, so
     /// opening it would block the binary forever.
@@ -175,4 +176,5 @@ struct CustomTitleTests {
         #expect(stdout.contains("showing top 1"), "got: \(stdout)")
         #expect(try Self.label(stdout, "Zephyr widget setup") == "Final title", "got: \(stdout)")
     }
+    #endif
 }
