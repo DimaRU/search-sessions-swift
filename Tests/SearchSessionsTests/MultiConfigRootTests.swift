@@ -312,16 +312,17 @@ struct MultiConfigRootTests {
                                env: ["HOME": home.path, "CLAUDE_CONFIG_DIR": "cfg"], cwd: cwd.path)
 
         // `cd` runs first, so a bare `cfg` would no longer resolve
-        #if os(Windows)
-        let canonical = cwd.path  // the cwd is reported as it was set
-        #else
-        let resolved = try #require(realpath(cwd.path, nil))
-        defer { free(resolved) }
-        let canonical = String(cString: resolved)
-        #endif
-        // A short Windows name (RUNNER~1) has a `~`, which must be quoted
-        let dir = canonical.contains("~") ? "'\(canonical)/cfg'" : "\(canonical)/cfg"
-        #expect(try resumeLine(stdout, id).contains("CLAUDE_CONFIG_DIR=\(dir) claude -r "), "\(stdout)")
+        let resume = try resumeLine(stdout, id)
+        let start = try #require(resume.range(of: "CLAUDE_CONFIG_DIR="), "\(resume)").upperBound
+        let end = try #require(resume.range(of: " claude -r "), "\(resume)").lowerBound
+        // Quoted when the path needs it, as a short Windows name (RUNNER~1) does
+        let dir = resume[start..<end].trimmingCharacters(in: ["'"])
+        #expect(dir != "cfg")
+        // The binary may see its cwd under another name (/private/var on macOS)
+        func resolved(_ path: String) -> String {
+            URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+        }
+        #expect(resolved(dir) == resolved(cwd.join("cfg")), "\(stdout)")
     }
 
     @Test func resumeCommandQuotesAProjectDirWithASpace() throws {

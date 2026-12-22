@@ -3,9 +3,6 @@
 
 import Foundation
 import Testing
-#if os(Windows)
-import WinSDK
-#endif
 
 /// Tests/Fixtures
 let fixturesDir: String = URL(fileURLWithPath: #filePath)
@@ -14,40 +11,33 @@ let fixturesDir: String = URL(fileURLWithPath: #filePath)
     .appendingPathComponent("Fixtures")
     .path
 
+/// Names the test bundle for Bundle(for:)
+private final class BundleAnchor {}
+
 /// The binary under test: $SEARCH_SESSIONS_BIN, else the one `swift test`
-/// built into the same products directory as this test bundle
+/// built into the same products directory as the tests
 let binaryPath: String = {
     if let path = ProcessInfo.processInfo.environment["SEARCH_SESSIONS_BIN"], !path.isEmpty {
         return path
     }
-    #if os(Windows)
-    // #dsohandle is the module's base address, which is what an HMODULE is.
-    // The test module sits in the products directory, next to the binary.
-    let module = HMODULE(mutating: #dsohandle.assumingMemoryBound(to: HINSTANCE__.self))
-    var buffer = [WCHAR](repeating: 0, count: 32_768)
-    let length = Int(GetModuleFileNameW(module, &buffer, DWORD(buffer.count)))
-    guard length > 0, length < buffer.count else {
-        fatalError("cannot locate the test module; set SEARCH_SESSIONS_BIN")
-    }
-    return URL(fileURLWithPath: String(decoding: buffer[..<length], as: UTF16.self))
-        .deletingLastPathComponent().appendingPathComponent("search-sessions.exe").path
+    #if canImport(Darwin)
+    // .../debug/<package>PackageTests.xctest. Swift Testing loads it into a
+    // helper process, which is what Bundle.main names.
+    let module: URL? = Bundle(for: BundleAnchor.self).bundleURL
     #else
-    // The file this code was loaded from: .../debug/<package>PackageTests.xctest
-    // (a bundle on macOS, an executable on Linux). Swift Testing runs it from
-    // a helper process, so neither Bundle.main nor Bundle.allBundles names it.
-    var info = Dl_info()
-    guard dladdr(#dsohandle, &info) != 0, let file = info.dli_fname else {
-        fatalError("cannot locate the test bundle; set SEARCH_SESSIONS_BIN")
-    }
-    var url = URL(fileURLWithPath: String(cString: file))
-    while url.path != "/" && url.pathExtension != "xctest" {
-        url.deleteLastPathComponent()
-    }
-    guard url.pathExtension == "xctest" else {
-        fatalError("test bundle \(String(cString: file)) is not inside an .xctest; set SEARCH_SESSIONS_BIN")
-    }
-    return url.deletingLastPathComponent().appendingPathComponent("search-sessions").path
+    // The tests are an executable of their own
+    let module = Bundle.main.executableURL
     #endif
+    #if os(Windows)
+    let name = "search-sessions.exe"
+    #else
+    let name = "search-sessions"
+    #endif
+    guard let path = module?.deletingLastPathComponent().appendingPathComponent(name).path,
+          FileManager.default.isExecutableFile(atPath: path) else {
+        fatalError("no \(name) next to \(module?.path ?? "the tests"); set SEARCH_SESSIONS_BIN")
+    }
+    return path
 }()
 
 // ─── Temporary directories ──────────────────────────────────────────
