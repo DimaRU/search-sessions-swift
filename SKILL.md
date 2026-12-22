@@ -1,6 +1,7 @@
 ---
 name: search-sessions
 description: "Search across Claude Code, Codex and OpenClaw session history, plus Obsidian vaults. Use when you need to find past conversations, query sessions by date range, filter by project, search Obsidian notes, or resume previous sessions by UUID."
+argument-hint: '"query" [--deep] [--project FILTER] [--since DATE] [--limit N] [--codex]'
 ---
 
 # search-sessions
@@ -33,7 +34,7 @@ search-sessions "auth migration" --project myapp
 
 ### Deep Search (full-text, sub-second)
 
-Searches actual message content. Use `--deep` if index search doesn't find it.
+Searches actual message content. If index search finds nothing, try again with `--deep`. If that finds nothing either, suggest a different query.
 
 ```bash
 search-sessions "docker compose" --deep
