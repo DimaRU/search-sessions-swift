@@ -1,6 +1,7 @@
 ---
 description: "Search across all past Claude Code sessions by metadata or full message content"
-usage: '/search-sessions "query" [--deep] [--limit N] [--project FILTER] [--openclaw] [--agent NAME]'
+argument-hint: '"query" [--deep] [--limit N] [--project FILTER] [--openclaw] [--agent NAME]'
+allowed-tools: Bash(search-sessions *)
 ---
 
 # Search Sessions
@@ -56,6 +57,10 @@ Results include session UUID for resuming:
 
 User can resume with: `claude --resume 7897c935-2069-4b75-bbad-a3fac62ea59c`
 
-!search-sessions {{$1}}
+## Task
+
+Run `search-sessions` with these arguments, passing the query as one quoted argument:
+
+$ARGUMENTS
 
 Present the results to the user. If index search returned no results, suggest trying `--deep`. If deep search returned no results, suggest refining the query.
