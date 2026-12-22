@@ -43,7 +43,7 @@ swift build -c release
 cp .build/release/search-sessions ~/.local/bin/
 ```
 
-See [docs/install.md](docs/install.md) for details, and [docs/claude-code-skill.md](docs/claude-code-skill.md) to use it as a `/search-sessions` command in Claude Code.
+See [docs/install.md](docs/install.md) for details, and [docs/claude-code-skill.md](docs/claude-code-skill.md) to install the Claude Code skill, which lets Claude search your history when you ask and adds the `/search-sessions` command.
 
 **Optional:** Want your agent to search history when asked "do you remember..."? Paste this:
 
